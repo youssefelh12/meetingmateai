@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector", version: "0.4.0")]
+}
+
+model User {
+  id                  String   @id @default(uuid())
+  email               String   @unique
+  name                String?
+  role                String   @default("member")
+  defaultWorkspaceId  String
+  workspace           Workspace @relation(fields: [defaultWorkspaceId], references: [id])
+  apiKeys             ApiKey[]
+}
+
+model Workspace {
+  id            String    @id @default(uuid())
+  name          String
+  plan          String    @default("Free")
+  settingsJson  Json?
+  users         User[]
+  personas      Persona[]
+  meetings      Meeting[]
+  files         File[]
+  apiKeys       ApiKey[]
+}
+
+model Persona {
+  id           String     @id @default(uuid())
+  workspaceId  String?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id])
+  name         String
+  traitsJson   Json
+  systemPrompt String
+  meetings     Meeting[]
+
+  @@unique([name, workspaceId], name: "name_workspaceId")
+}
+
+model Meeting {
+  id             String    @id @default(uuid())
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id])
+  personaId      String
+  persona        Persona   @relation(fields: [personaId], references: [id])
+  title          String
+  startedAt      DateTime? @default(now())
+  endedAt        DateTime?
+  agendaJson     Json
+  recordingUrl   String?
+  retentionUntil DateTime
+  messages       Message[]
+  artifacts      Artifact[]
+  highlights     Highlight[]
+  files          File[]
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  role      String
+  content   String
+  timestamp DateTime @default(now())
+}
+
+enum ArtifactType {
+  summary
+  transcript
+  highlight
+  export
+}
+
+model Artifact {
+  id           String       @id @default(uuid())
+  meetingId    String
+  meeting      Meeting      @relation(fields: [meetingId], references: [id])
+  type         ArtifactType
+  url          String
+  metadataJson String?
+}
+
+model File {
+  id            String    @id @default(uuid())
+  meetingId     String?
+  meeting       Meeting?  @relation(fields: [meetingId], references: [id])
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id])
+  name          String
+  mime          String
+  size          Int
+  storagePath   String
+  tokens        Int? 
+  vectorIndexRef String?
+  chunks        FileChunk[]
+}
+
+model Highlight {
+  id        String   @id @default(uuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  atMs      Int
+  text      String
+  sentiment String
+}
+
+enum Provider {
+  openai
+  notion
+  resend
+  livekit
+}
+
+model ApiKey {
+  id              String   @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id])
+  provider        Provider
+  secretCiphertext String
+}
+
+model FileChunk {
+  id         String   @id @default(uuid())
+  fileId     String
+  file       File     @relation(fields: [fileId], references: [id])
+  chunkIndex Int
+  text       String
+  embedding  Float[] @db.Vector(1536)
+}
